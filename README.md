@@ -1,0 +1,212 @@
+# itsybit-gwt
+
+Given / When / Then scenarios for plain-JS event-sourced slices. They run as ordinary
+`node:test` tests, and with `GWT_EXPORT` set they also write the event model they describe,
+using the events the code really produced, in exactly the shape its .NET twin,
+ItsyBIT.EventStore.Testing, writes. [Event Book](https://eventbook.itsybit.se)'s Import reads both,
+so the model you planned and the model your tests describe can be compared.
+
+One file (`gwt.mjs`), no dependencies, Node 20 or later.
+
+## The convention
+
+The same as the .NET one, in JS clothes:
+
+- **Events and commands are plain objects.** By default an event is flat,
+  `{ type: "TaskAdded", id, title }`; `configure({ shape: "envelope" })` switches a spec
+  file to `{ type, data: { … } }`.
+- **A command slice** is a pure function `decide(history, input, …extra)`. It folds the
+  history itself and returns `{ events: [...] }` (an empty list records nothing, such as a
+  double tap), `{ rejected: "Why", kind: "Conflict" }`, or just an array of events. The day,
+  the clock and minted ids come in as arguments.
+- **A view** is a pure function `project(history, …extra)`.
+- **The store stays outside**: the app loads its events, calls the slice and appends what it
+  returns.
+
+## Install
+
+```bash
+npm install --save-dev itsybit-gwt
+```
+
+It has no dependencies and needs Node 20 or newer. Earlier versions (up to 0.2.0) were
+published as `@jocelynenglund/itsybit-gwt` on GitHub Packages; the code is the same, only
+the import name changed.
+
+## A worked example
+
+```js
+// src/chores.js — the slices
+function choreState(history, choreId) { /* fold ChoreCreated / ChoreClaimed for one chore */ }
+
+function claimChore(history, cmd, today) {
+  const chore = choreState(history, cmd.choreId);
+  if (!chore.name) return { rejected: "No such chore", kind: "NotFound" };
+  if (chore.by === cmd.by) return { events: [] };                          // a double tap
+  if (chore.by) return { rejected: "Someone else has taken that one", kind: "Conflict" };
+  return { events: [{ type: "ChoreClaimed", choreId: cmd.choreId, by: cmd.by, on: today }] };
+}
+
+function choreBoard(history) { /* { chores: [{ choreId, name, takenBy }] } */ }
+
+module.exports = { claimChore, choreBoard };
+```
+
+```js
+// tests/gwt/chores.test.mjs — the specs: one chapter per feature, one scenario per test
+import { createRequire } from "node:module";
+import { chapter, scenario, ANY } from "itsybit-gwt";
+const { claimChore, choreBoard } = createRequire(import.meta.url)("../../src/chores.js");
+
+const TODAY = "2026-10-24";
+const dishes = ["ChoreCreated", { choreId: "c-1", name: "Dishes" }];
+
+chapter("Chores", () => {
+  scenario("Anybody can take a free chore")
+    .given(dishes)
+    .when("Claim Chore", { choreId: "c-1", by: "Nova" }, claimChore, TODAY)
+    .then(["ChoreClaimed", { choreId: "c-1", by: "Nova", on: ANY }]);
+
+  scenario("A chore somebody has taken can't be taken by anybody else")
+    .given(dishes, ["ChoreClaimed", { choreId: "c-1", by: "Nova", on: TODAY }])
+    .when("Claim Chore", { choreId: "c-1", by: "Nils" }, claimChore, TODAY)
+    .thenNothing("Someone else has taken that one", "Conflict");
+
+  scenario("The board shows who has taken a chore")
+    .given(dishes, ["ChoreClaimed", { choreId: "c-1", by: "Nova", on: TODAY }])
+    .thenView("Chore Board", choreBoard, { chores: [{ takenBy: "Nova" }] });
+});
+```
+
+```json
+{ "scripts": { "test:gwt": "node --test tests/gwt/*.test.mjs" } }
+```
+
+## The API
+
+- **`chapter(name, body)`**: a feature area, the model's chapter. It is a `describe()`.
+- **`scenario(title)`**: one test. Its title is the scenario's name in the model.
+- **`.given(...events)`**: the history, in order. Each is a `[type, data]` tuple or an event
+  in the app's own shape; lists are flattened, so `.given(base, extra)` works. The slice
+  receives the events in the app's shape.
+- **`.when("Command Name", input, decide, ...extra)`**: the harness calls
+  `decide(history, input, ...extra)` and exports `input` as `whenData`. The name is the
+  command's name in the model. `.when("Command Name", decide)` calls `decide(history)` and
+  has no `whenData`. `decide` may be async.
+- **`.then(...expected)`**: exactly these events, in order. A `[type, fields]` tuple checks
+  only the fields named (`["X", {}]` checks only the type); an event object must match whole.
+  `ANY` matches any value, and a function is a predicate on the value.
+- **`.thenNothing()`**: no events, accepted with no change. It fails on a refusal
+  (`expected accepted with no change, refused: "<reason>". If the refusal is intended, assert it: thenNothing("<reason>")`); **breaking in 0.2.0**: a bare
+  `thenNothing()` no longer accepts a refusal, pass the reason.
+  **`.thenNothing(reason, kind)`**: refused with exactly that text (and that `kind`, if given).
+- **`.thenView("View Name", project, expected, ...extra)`**: no When. The harness calls
+  `project(history, ...extra)`. Objects in `expected` check only the fields named, arrays
+  item by item with the same length; `exact(value)` compares whole.
+- **`.slice(fn)`**: names the slice when the When / ThenView function doesn't show it.
+- **`NotBuiltYet`**: the error a slice stub throws until the real slice is written. Its
+  scenarios are pending. See [Pending scenarios](#pending-scenarios).
+- **`configure({ shape })`**: `"flat"` (default), `"envelope"`, or
+  `{ typeOf(e), dataOf(e), make(type, data) }`.
+
+Values are compared after a JSON round trip, as they are exported.
+
+## Pending scenarios
+
+Pending comes from the stub, not from a mark in the spec. A slice generated from a plan starts
+as a stub that throws `NotBuiltYet`:
+
+```js
+import { NotBuiltYet } from "itsybit-gwt";
+export function releaseChore(history, input) { throw new NotBuiltYet(); }
+```
+
+```js
+scenario("A chore can be released")
+  .given(["ChoreCreated", { choreId: "c-1", name: "Dishes" }])
+  .when("Release Chore", { choreId: "c-1" }, releaseChore)   // the stub throws NotBuiltYet
+  .then(["ChoreReleased", { choreId: "c-1" }]);
+```
+
+- **While the stub throws `NotBuiltYet`** (in a When's slice or a ThenView's project), the
+  scenario is pending: it is registered as `node:test` todo, so it is reported but never fails
+  the run. CI and deploys are not blocked.
+- **With `GWT_RUN_PENDING=1`** (any value but empty or `0`) the error is rethrown and the
+  scenario is red. That is how a builder runs them on demand.
+- **In the export**, a pending scenario appears in the same place as the others, with
+  `"pending": true`, `"passing": false` and `"pendingReason": "not built yet"`, and `then` is the
+  planned outcome from the spec: `{events: [{type, data}]}` (the fields you named; `ANY` as
+  `"ANY"`, a predicate as `"(predicate)"`), `{rejected: reason}` or `{nothing: true}`, or
+  `{view, value: expected}`.
+- **Replace the stub and the scenarios are live.** A real slice that doesn't throw
+  `NotBuiltYet` runs as an ordinary scenario: a pass is a pass, a wrong result is a failure,
+  and the export has no pending fields. Any other error (including a plain
+  `new Error("Not implemented")`) is an ordinary failure, never pending.
+- **Wrapping is looked through, one level, on purpose**: an `AggregateError` whose errors are
+  all `NotBuiltYet` is pending too; any other inner error, or a mix, is an ordinary failure.
+- **Matched by name as well as `instanceof`** (`e.name === "NotBuiltYet"`), so a duplicate
+  install of this package, with its own `NotBuiltYet` class, still works.
+- **A `NotBuiltYet` thrown from a helper inside an otherwise built slice keeps that scenario
+  pending**, never green: the unfinished part is still unfinished. `GWT_RUN_PENDING=1`
+  surfaces it red.
+- **Misuse is an ordinary failure**: `then()` with no events, `thenView` after a `.when`, a
+  `.then` with no `.when`.
+
+## The export
+
+With `GWT_EXPORT=<dir>`, each spec file writes `<dir>/<file>.test.json`
+(`days.test.mjs` → `days.test.json`), one entry per passing scenario, in source order:
+
+```json
+[{ "chapter": "Chores", "title": "Anybody can take a free chore",
+   "given": [{ "type": "ChoreCreated", "data": { "choreId": "c-1", "name": "Dishes" } }],
+   "when": "Claim Chore", "whenData": { "choreId": "c-1", "by": "Nova" },
+   "then": { "events": [{ "type": "ChoreClaimed", "data": { "choreId": "c-1", "by": "Nova", "on": "2026-10-24" } }] },
+   "spec": { "file": "tests/gwt/chores.test.mjs", "line": 10 },
+   "slice": { "type": "chores", "method": "claimChore", "file": "src/chores.js", "line": 5 } }]
+```
+
+`then` is `{events}`, `{rejected}`, `{nothing: true}` or `{view, value}`; a view's `when` is
+`null`. `type` and `data` are the event's type and its other fields (or its `data`, for
+envelopes).
+
+### Where `spec` and `slice` come from
+
+- **`spec`** is the line that called `scenario(...)`, from the V8 call stack, relative to the
+  repo root (the first folder up holding `.git`, a folder or a worktree's file).
+- **`slice`** is the function the harness calls: the one passed to `.when` / `.thenView`, or
+  the one named with `.slice(fn)`. Its location is V8's own `[[FunctionLocation]]`, read
+  in-process through `node:inspector` (`Runtime.getProperties`, and the script's URL from
+  `Debugger.scriptParsed`); bound functions are followed to their target. `type` is the
+  file's stem (`decide.js` → `decide`) and `method` the function's name. That is why the
+  slice and its extra arguments are passed to `.when` separately: the harness then holds the
+  real function. A function written in the spec file itself, such as
+  `(h, i) => addTask(h, i, DAY)`, is a helper, not the slice, so the scenario has no `slice`
+  unless `.slice(addTask)` names it. Nothing here throws: a function it can't locate leaves
+  `slice` out.
+
+The inspector is only touched while exporting.
+
+## Publishing
+
+`git tag v0.2.2 && git push origin v0.2.2` runs `.github/workflows/publish.yml`: the harness's own
+tests (`npm test`), then `npm publish` to npmjs.org with npm trusted publishing (no token: the
+registry trusts this repo's workflow). The version comes from the tag.
+
+## Vendoring
+
+`gwt.mjs` is self-contained. An app that would rather not add a dependency can copy it to
+`tests/gwt/gwt.mjs`; its first line names the version.
+
+## Changes
+
+- **0.2.2**: slices and views get their own copy of the history, so a slice that writes to it can't
+  change the exported Given. `configure()` documents that it sets the shape for the whole test
+  process. Its own public repo, and Event Book by name.
+- **0.2.1**: published to npmjs.org with trusted publishing.
+- **0.2.0**: a bare `.thenNothing()` means "accepted, no change" (breaking); pending scenarios come
+  from a `NotBuiltYet` stub.
+
+## Licence
+
+MIT.

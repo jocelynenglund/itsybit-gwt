@@ -1,0 +1,40 @@
+{
+  "name": "itsybit-gwt",
+  "version": "0.2.2",
+  "description": "Given/When/Then for plain-JS event-sourced slices, exporting the Event Book model. The JavaScript twin of ItsyBIT.EventStore.Testing.",
+  "type": "module",
+  "exports": {
+    ".": "./gwt.mjs"
+  },
+  "files": [
+    "gwt.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/jocelynenglund/itsybit-gwt#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jocelynenglund/itsybit-gwt.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jocelynenglund/itsybit-gwt/issues"
+  },
+  "keywords": [
+    "event-sourcing",
+    "event-modeling",
+    "given-when-then",
+    "testing",
+    "event-book"
+  ]
+}

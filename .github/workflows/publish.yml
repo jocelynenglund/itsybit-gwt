@@ -1,0 +1,42 @@
+name: Publish npm
+
+# Publish itsybit-gwt to the public npm registry (npmjs.org) on a v* tag.
+# Usage:  git tag v0.2.2 && git push origin v0.2.2   (the version comes from the tag)
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write   # npm trusted publishing: the registry trusts this workflow, no token anywhere
+
+jobs:
+  publish:
+    # GitHub-hosted on purpose: npm trusted publishing doesn't accept self-hosted runners.
+    # A few seconds per release, and the package has no dependencies.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Trusted publishing needs npm 11.5.1 or newer (Node 24 ships with it)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Derive version from tag
+        id: ver
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      # Quality gate: never publish a harness whose own tests don't pass.
+      - name: Test
+        run: node --version && npm test
+
+      # Trusted publishing (npmjs.com → itsybit-gwt → Settings → Trusted publisher: jocelynenglund/itsybit-gwt,
+      # publish.yml). npm exchanges the workflow's OIDC token, so there's no NPM_TOKEN secret.
+      - name: Publish to npmjs.org
+        run: |
+          npm pkg set version=${{ steps.ver.outputs.version }}
+          sed -i -E "s#^// itsybit-gwt .*#// itsybit-gwt ${{ steps.ver.outputs.version }}#; s#^export const VERSION = \".*\";#export const VERSION = \"${{ steps.ver.outputs.version }}\";#" gwt.mjs
+          npm publish
