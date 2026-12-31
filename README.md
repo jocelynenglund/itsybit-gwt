@@ -6,7 +6,8 @@ using the events the code really produced, in exactly the shape its .NET twin,
 ItsyBIT.EventStore.Testing, writes. [Event Book](https://eventbook.itsybit.se)'s Import reads both,
 so the model you planned and the model your tests describe can be compared.
 
-One file (`gwt.mjs`), no dependencies, Node 20 or later.
+One file (`gwt.mjs`), no dependencies, Node 20 or later. The package also has a command,
+[`gwt-beyond`](#gwt-beyond-what-the-code-does-that-the-plan-doesnt-ask-for).
 
 ## The convention
 
@@ -187,6 +188,65 @@ envelopes).
 
 The inspector is only touched while exporting.
 
+## gwt-beyond: what the code does that the plan doesn't ask for
+
+A plan says what the app should do, one scenario at a time. Code often does a bit more: a
+refusal somebody added on the way, a branch nobody talked about. `gwt-beyond` runs **only the
+scenarios your plan has** and lists the slice code none of them reaches. Your own extra tests
+don't count: they cover the code, but the plan never asked for it. Each line is a question: add
+it to the plan, or take it out of the code.
+
+```bash
+npx gwt-beyond --plan plan.json -- tests/gwt/*.test.mjs
+```
+
+```
+3 scenarios in the plan, 3 with a test, 0 without.
+
+Code no planned scenario reaches:
+
+Refusals (1)
+  src/chores.js:4  return { rejected: "Someone else has taken that one" };
+```
+
+- **The plan** is Event Book's model JSON (☰ → Export… → JSON), or a GWT export or build book
+  (what `GWT_EXPORT` writes). A book's raw event list (`.eventbook`) is refused.
+- **Scenarios are matched** by chapter and title, ignoring case and extra spaces. A title that
+  only one scenario has on each side matches even if the chapter is named differently, and is
+  listed as such. Planned scenarios without a test, and tests that aren't in the plan, are
+  listed too. Failing and pending planned scenarios are named.
+- **After `--`** comes what you'd give `node --test`: the spec files, and any options they
+  need (`--import tsx`, `--test-concurrency=4`).
+- **Looked at** are the files your scenarios name as their slice (see
+  [`spec` and `slice`](#where-spec-and-slice-come-from)). A slice with no planned scenario is one
+  line, "the whole slice".
+- **`--all`** also shows the small fallbacks (`?? null`, `: 0`). **`--json`** gives the whole
+  report for another program; small fallbacks are in it, with `"kind": "small"`.
+- **It only reports.** Exit 0 whether or not anything is listed; exit 2 for a wrong plan file,
+  no planned scenario with a test, or tests that can't run.
+- The same code and plan give the same output, byte for byte. It needs `gwt.mjs` 0.3.0 or
+  later in the tests, and works with a vendored copy of it too.
+
+### What it can't see
+
+It knows which code ran, not whether the code is right. An empty list doesn't mean the code
+follows the plan.
+
+- **A rule that is missing from the code.** The plan says a done chore can't be claimed, the
+  code never checks: there is no line to list. (A planned scenario for it would fail, and
+  without one nothing shows it.)
+- **A wrong rule that runs.** The plan means "at most 3 stars", the code says
+  `if (cmd.stars > 5) return { rejected: "Too many stars" };`. With scenarios for 2 and 9
+  stars, every part of it runs.
+- **An extra condition in a line that is needed anyway.** In
+  `if (!cmd.name || cmd.name.length > 40) return { rejected: "Give it a short name" };` the
+  plan only asks for a name. Its scenarios run the whole line, so the limit of 40 isn't listed.
+- **A path with no code of its own**, such as an `if` without `else` that was always true.
+- **Code outside the slice files**: shared folds and helpers in other files, stores,
+  endpoints, screens. So is a file that only scenarios with no named slice reach.
+- **Code that runs when a file is loaded**, or while a spec file builds its Given events,
+  counts as reached.
+
 ## Publishing
 
 `git tag v0.2.2 && git push origin v0.2.2` runs `.github/workflows/publish.yml`: the harness's own
@@ -200,6 +260,9 @@ registry trusts this repo's workflow). The version comes from the tag.
 
 ## Changes
 
+- **0.3.0**: `gwt-beyond`, a command that lists the slice code no planned scenario reaches.
+  `gwt.mjs` answers it through the `GWT_BEYOND_DIR` and `GWT_BEYOND_ONLY` variables and behaves as
+  before without them.
 - **0.2.2**: slices and views get their own copy of the history, so a slice that writes to it can't
   change the exported Given. `configure()` documents that it sets the shape for the whole test
   process. Its own public repo, and Event Book by name.

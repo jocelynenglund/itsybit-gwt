@@ -1,13 +1,17 @@
 {
   "name": "itsybit-gwt",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Given/When/Then for plain-JS event-sourced slices, exporting the Event Book model. The JavaScript twin of ItsyBIT.EventStore.Testing.",
   "type": "module",
   "exports": {
     ".": "./gwt.mjs"
   },
+  "bin": {
+    "gwt-beyond": "beyond.mjs"
+  },
   "files": [
     "gwt.mjs",
+    "beyond.mjs",
     "README.md",
     "LICENSE"
   ],
