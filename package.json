@@ -1,7 +1,7 @@
 {
   "name": "itsybit-gwt",
   "version": "0.3.0",
-  "description": "Given/When/Then for plain-JS event-sourced slices, exporting the Event Book model. The JavaScript twin of ItsyBIT.EventStore.Testing.",
+  "description": "Given/When/Then for plain-JS event-sourced slices, exporting the Event Book model. The JavaScript twin of ItsyBIT.Gwt.",
   "type": "module",
   "exports": {
     ".": "./gwt.mjs"

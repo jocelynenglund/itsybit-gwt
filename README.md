@@ -3,7 +3,7 @@
 Given / When / Then scenarios for plain-JS event-sourced slices. They run as ordinary
 `node:test` tests, and with `GWT_EXPORT` set they also write the event model they describe,
 using the events the code really produced, in exactly the shape its .NET twin,
-ItsyBIT.EventStore.Testing, writes. [Event Book](https://eventbook.itsybit.se)'s Import reads both,
+[ItsyBIT.Gwt](https://github.com/jocelynenglund/itsybit-gwt-dotnet), writes. [Event Book](https://eventbook.itsybit.se)'s Import reads both,
 so the model you planned and the model your tests describe can be compared.
 
 One file (`gwt.mjs`), no dependencies, Node 20 or later. The package also has a command,

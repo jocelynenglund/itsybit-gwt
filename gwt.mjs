@@ -1,6 +1,6 @@
 // itsybit-gwt 0.3.0
 // Given / When / Then for plain-JS event-sourced slices — the JavaScript twin of
-// ItsyBIT.EventStore.Testing. Plain Node (node:test), no dependencies.
+// ItsyBIT.Gwt. Plain Node (node:test), no dependencies.
 //
 //   import { chapter, scenario, ANY } from "itsybit-gwt";
 //   const { claimChore, choreBoard } = require("../src/chores.js");
@@ -21,7 +21,7 @@
 // The harness never sees a store.
 //
 // With GWT_EXPORT=<dir>, every passing scenario is written to <dir>/<file>.test.json (one
-// array per spec file, in source order), in the shape ItsyBIT.EventStore.Testing and
+// array per spec file, in source order), in the shape ItsyBIT.Gwt and
 // Event Book's gwt.mjs write: { chapter, title, given: [{type, data}], when, whenData?,
 // then: {events} | {rejected} | {nothing: true} | {view, value}, spec: {file, line},
 // slice?: {type, method, file, line} }.
