@@ -1,5 +1,6 @@
 // gwt-beyond, run as a command against the small app in fixtures/beyond: what it lists, what it
 // matches, and what it refuses to do.
+import { match as matchNames } from "../beyond.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -185,4 +186,12 @@ test("comments are blanked, strings and regexes that look like them are not", ()
   assert.equal(out.length, src.length);
   assert.ok(!out.includes("gone"));
   assert.ok(out.includes('"//x"') && out.includes("// kept") && out.includes("/*['\"]/g") && out.includes("a / 2;"));
+});
+
+test("the endings Event Book adds to an imported scenario's name don't stop it from matching", () => {
+  const tests = [{ chapter: "Chores", title: "The same again" }, { chapter: "Chores", title: "Done and paid" }];
+  const plan = [{ chapter: "Chores", title: "The same again · records nothing" }, { chapter: "Chores", title: "Done and paid · then also Paid, Thanked" }];
+  const found = matchNames(plan, tests);
+  assert.equal(found.matched, 2);
+  assert.deepEqual([found.withoutTest, found.notInPlan, found.titleOnly], [[], [], []]);
 });

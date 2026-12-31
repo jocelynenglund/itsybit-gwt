@@ -76,7 +76,9 @@ function readPlan(file) {
 
 // ── matching ────────────────────────────────────────────────────────────────
 
-const norm = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+// Event Book adds these to a scenario's name when it reads a test export; they aren't part of the title
+const ADDED = / · (records nothing|then also .+)$/;
+const norm = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase().replace(ADDED, "");
 const pairOf = (s) => JSON.stringify([norm(s.chapter), norm(s.title)]);
 
 /** Chapter + title; failing that, a title that one (chapter, title) on each side has. */
