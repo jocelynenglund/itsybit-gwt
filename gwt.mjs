@@ -1,4 +1,4 @@
-// itsybit-gwt 0.2.2
+// itsybit-gwt 0.3.0
 // Given / When / Then for plain-JS event-sourced slices — the JavaScript twin of
 // ItsyBIT.EventStore.Testing. Plain Node (node:test), no dependencies.
 //
@@ -52,7 +52,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import inspector from "node:inspector";
 
-export const VERSION = "0.2.2";
+export const VERSION = "0.3.0";
 
 /** Matches any value (generated ids, timestamps). */
 export const ANY = Symbol("ANY");
@@ -299,6 +299,25 @@ function write(specFile, line, title, entry) {
   fs.writeFileSync(path.join(dir, name), JSON.stringify(list.map((e) => e.entry), null, 2));
 }
 
+// ── gwt-beyond ──────────────────────────────────────────────────────────────
+//
+// beyond.mjs (the gwt-beyond command) drives a run through two env variables; without them nothing
+// here happens. GWT_BEYOND_DIR alone: list every scenario and its slice into that folder, run none.
+// With GWT_BEYOND_ONLY=<file> ([[chapter, title], …] as JSON): register only those, mark their test
+// names so --test-name-pattern leaves every other test in the files out, and note how each ended.
+
+const BEYOND_MARK = " \u27e8gwt-beyond\u27e9";
+let beyondOnly = null;   // Set of JSON [chapter, title]
+
+function beyondNote(kind, entry) {
+  fs.appendFileSync(path.join(process.env.GWT_BEYOND_DIR, `${kind}-${process.pid}.jsonl`), JSON.stringify(entry) + "\n");
+}
+
+function beyondSelected(chapterName, title) {
+  beyondOnly ??= new Set(JSON.parse(fs.readFileSync(process.env.GWT_BEYOND_ONLY, "utf8")).map((k) => JSON.stringify(k)));
+  return beyondOnly.has(JSON.stringify([chapterName, title]));
+}
+
 // ── chapters and scenarios ──────────────────────────────────────────────────
 
 let currentChapter = null;
@@ -319,16 +338,21 @@ export function scenario(title) {
 
   const fail = (message) => assert.fail(`${chapterName ?? "(no chapter)"} › ${title}\n${message}`);
 
+  const sliceFor = (source) => {
+    const found = sliceOf(explicitSlice || source);
+    // A function written in the spec file itself is a helper, not the slice.
+    const helper = !explicitSlice && found && found.absolute === spec.file;
+    return helper ? null : found;
+  };
+
   const record = (then, source, pendingReason = null) => {
     if (!exportDir()) return;   // nothing below runs unless exporting
     const entry = { chapter: chapterName, title, given: given.map(asExported), when: when ? when.command : null };
     if (when && when.hasInput) entry.whenData = json(when.input) ?? null;
     entry.then = then;
     entry.spec = { file: repoRelative(spec.file), line: spec.line };
-    const found = sliceOf(explicitSlice || source);
-    // A function written in the spec file itself is a helper, not the slice.
-    const helper = !explicitSlice && found && found.absolute === spec.file;
-    if (found && !helper) {
+    const found = sliceFor(source);
+    if (found) {
       const { absolute, ...slice } = found;
       entry.slice = slice;
     }
@@ -353,13 +377,27 @@ export function scenario(title) {
   // nothing; planned() is { then, source }: the outcome the spec expects. If the slice throws
   // NotBuiltYet the scenario is pending: its planned outcome is exported (not passing) and the
   // test is marked todo, so the run doesn't fail, unless GWT_RUN_PENDING asks for it red.
-  const register = (check, planned) => {
-    test(title, async (t) => {
+  const register = (check, planned, source) => {
+    const beyond = process.env.GWT_BEYOND_DIR;
+    if (beyond && !process.env.GWT_BEYOND_ONLY) {   // list only: nothing runs
+      const found = sliceFor(source);
+      beyondNote("list", {
+        chapter: chapterName, title,
+        spec: { file: spec.file, rel: repoRelative(spec.file), line: spec.line },
+        slice: found && { file: found.absolute, rel: found.file, method: found.method, line: found.line },
+      });
+      return;
+    }
+    if (beyond && !beyondSelected(chapterName, title)) return;
+    const ended = (status) => { if (beyond) beyondNote("result", { chapter: chapterName, title, status }); };
+    test(beyond ? title + BEYOND_MARK : title, async (t) => {
       try {
         await check();
+        ended("passed");
       } catch (e) {
         const nb = notBuiltYet(e);
-        if (!nb) throw e;
+        if (!nb) { ended("failed"); throw e; }
+        ended("pending");
         const p = planned();
         record(p.then, p.source, nb.message);
         if (runPending()) throw e;
@@ -398,7 +436,7 @@ export function scenario(title) {
       }, () => ({
         then: { events: expected.map((e) => (isTuple(e) ? { type: e[0], data: planned(e[1] || {}) } : asExported(e))) },
         source: when && when.fn,
-      }));
+      }), when && when.fn);
     },
 
     /**
@@ -417,7 +455,7 @@ export function scenario(title) {
       }, () => ({
         then: reason != null ? { rejected: reason } : { nothing: true },
         source: when && when.fn,
-      }));
+      }), when && when.fn);
     },
 
     /**
@@ -430,7 +468,7 @@ export function scenario(title) {
         const value = json(await project(history(), ...extra));
         if (!partial(value, expected)) fail(`${view}: expected\n  ${describeValue(expected)}\nshows\n  ${JSON.stringify(value)}`);
         record({ view, value: value ?? null }, project);
-      }, () => ({ then: { view, value: planned(expected) ?? null }, source: project }));
+      }, () => ({ then: { view, value: planned(expected) ?? null }, source: project }), project);
     },
   };
   return builder;

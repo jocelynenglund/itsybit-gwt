@@ -1,0 +1,21 @@
+{
+  "format": "event-book-model",
+  "version": 1,
+  "name": "Chore chart",
+  "chapters": [
+    {
+      "name": "Chores",
+      "slices": [
+        { "ref": "S1", "name": "Add a chore", "kind": "change", "scenarios": [{ "name": "It can be added" }] },
+        { "ref": "S2", "name": "Claim a chore", "kind": "change", "scenarios": [
+          { "name": "  a chore that isn't there   CAN'T be claimed " },
+          { "name": "Anybody can claim a free chore" }
+        ] },
+        { "ref": "S3", "name": "Release a chore", "kind": "change", "scenarios": [{ "name": "A claimed chore can be released" }] },
+        { "ref": "S4", "name": "Swap chores", "kind": "change", "scenarios": [{ "name": "Two kids swap" }] }
+      ]
+    },
+    { "name": "Overview", "slices": [{ "ref": "S5", "name": "Board", "kind": "view", "scenarios": [{ "name": "The board lists chores" }] }] },
+    { "name": "Pets", "slices": [{ "ref": "S6", "name": "Add a pet", "kind": "change", "scenarios": [{ "name": "It can be added" }] }] }
+  ]
+}
