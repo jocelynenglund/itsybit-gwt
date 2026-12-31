@@ -1,4 +1,4 @@
-// itsybit-gwt 0.2.2
+// itsybit-gwt 0.3.0
 // Given / When / Then for plain-JS event-sourced slices — the JavaScript twin of
 // ItsyBIT.EventStore.Testing. Plain Node (node:test), no dependencies.
 //
@@ -52,7 +52,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import inspector from "node:inspector";
 
-export const VERSION = "0.2.2";
+export const VERSION = "0.3.0";
 
 /** Matches any value (generated ids, timestamps). */
 export const ANY = Symbol("ANY");

@@ -249,7 +249,7 @@ follows the plan.
 
 ## Publishing
 
-`git tag v0.2.2 && git push origin v0.2.2` runs `.github/workflows/publish.yml`: the harness's own
+`git tag v0.3.0 && git push origin v0.3.0` runs `.github/workflows/publish.yml`: the harness's own
 tests (`npm test`), then `npm publish` to npmjs.org with npm trusted publishing (no token: the
 registry trusts this repo's workflow). The version comes from the tag.
 
