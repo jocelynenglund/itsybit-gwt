@@ -230,6 +230,12 @@ Refusals (1)
 - The same code and plan give the same output, byte for byte. It needs `gwt.mjs` 0.3.0 or
   later in the tests, and works with a vendored copy of it too.
 
+### In your automatic tests
+
+[examples/chores](https://github.com/jocelynenglund/itsybit-gwt/tree/main/examples/chores) is a small app with the plan check next to its tests:
+the npm script, a GitHub Actions job, what to tell a coding agent, and how to start in an app that
+already exists. It shows an agent adding its own rule with its own test, and the check stopping it.
+
 ### What it can't see
 
 It knows which code ran, not whether the code is right. An empty list doesn't mean the code

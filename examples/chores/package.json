@@ -1,0 +1,12 @@
+{
+  "name": "chores",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:plan": "gwt-beyond --plan docs/plan.json --fail-on refusals -- tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "itsybit-gwt": "^0.4.0"
+  }
+}
