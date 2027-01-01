@@ -222,8 +222,11 @@ Refusals (1)
   line, "the whole slice".
 - **`--all`** also shows the small fallbacks (`?? null`, `: 0`). **`--json`** gives the whole
   report for another program; small fallbacks are in it, with `"kind": "small"`.
-- **It only reports.** Exit 0 whether or not anything is listed; exit 2 for a wrong plan file,
-  no planned scenario with a test, or tests that can't run.
+- **It only reports, unless you ask it to block.** Exit 0 whether or not anything is listed.
+  `--fail-on refusals` exits 1 when a refusal is listed, `--fail-on all` also for other branches and
+  whole slices; small fallbacks never block. Exit 2 always means it couldn't check: a wrong plan
+  file, no planned scenario with a test, or tests that can't run. Start with `refusals`: most apps
+  have other branches listed from day one.
 - The same code and plan give the same output, byte for byte. It needs `gwt.mjs` 0.3.0 or
   later in the tests, and works with a vendored copy of it too.
 
@@ -249,7 +252,7 @@ follows the plan.
 
 ## Publishing
 
-`git tag v0.3.0 && git push origin v0.3.0` runs `.github/workflows/publish.yml`: the harness's own
+`git tag v0.4.0 && git push origin v0.4.0` runs `.github/workflows/publish.yml`: the harness's own
 tests (`npm test`), then `npm publish` to npmjs.org with npm trusted publishing (no token: the
 registry trusts this repo's workflow). The version comes from the tag.
 
@@ -260,6 +263,8 @@ registry trusts this repo's workflow). The version comes from the tag.
 
 ## Changes
 
+- **0.4.0**: `gwt-beyond --fail-on refusals` (or `all`) exits 1 when code no planned scenario reaches
+  is listed, so a build can stop on it. Without it nothing changes.
 - **0.3.0**: `gwt-beyond`, a command that lists the slice code no planned scenario reaches.
   `gwt.mjs` answers it through the `GWT_BEYOND_DIR` and `GWT_BEYOND_ONLY` variables and behaves as
   before without them.
