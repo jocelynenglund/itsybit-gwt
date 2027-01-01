@@ -44,5 +44,6 @@ test("an agent's own rule, with its own test: the tests pass, the plan check sto
   assert.equal(tests().status, 0);
   const r = planCheck();
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.equal(r.stdout + r.stderr, printed);
+  // the example runs the published version, which has no --slices yet: its reminder isn't in the README
+  assert.equal(r.stdout + r.stderr.replace(/^gwt-beyond: only the slice files.*\n/m, ""), printed);
 });

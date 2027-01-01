@@ -197,7 +197,7 @@ don't count: they cover the code, but the plan never asked for it. Each line is 
 it to the plan, or take it out of the code.
 
 ```bash
-npx gwt-beyond --plan plan.json -- tests/gwt/*.test.mjs
+npx gwt-beyond --plan plan.json --slices src -- tests/gwt/*.test.mjs
 ```
 
 ```
@@ -217,9 +217,16 @@ Refusals (1)
   listed too. Failing and pending planned scenarios are named.
 - **After `--`** comes what you'd give `node --test`: the spec files, and any options they
   need (`--import tsx`, `--test-concurrency=4`).
+- **A plan in more than one book:** give `--plan` once for each file. Two slices in different
+  chapters can have a scenario with the same title. Then the chapter decides which is which, so name
+  the chapters in your tests as the plan does.
 - **Looked at** are the files your scenarios name as their slice (see
-  [`spec` and `slice`](#where-spec-and-slice-come-from)). A slice with no planned scenario is one
-  line, "the whole slice".
+  [`spec` and `slice`](#where-spec-and-slice-come-from)). A slice that no planned scenario runs is
+  listed as "the whole slice", and so is every refusal in it.
+- **`--slices src/slices`** also looks at slices no scenario names: give it the folder your slices
+  are in, or a file, as often as you need. Without it, a slice that has no scenario at all is not
+  known to exist, so nothing is listed for it. Use it with `--fail-on`, or a new slice without a
+  single scenario passes.
 - **`--all`** also shows the small fallbacks (`?? null`, `: 0`). **`--json`** gives the whole
   report for another program; small fallbacks are in it, with `"kind": "small"`.
 - **It only reports, unless you ask it to block.** Exit 0 whether or not anything is listed.
@@ -252,6 +259,7 @@ follows the plan.
   `if (!cmd.name || cmd.name.length > 40) return { rejected: "Give it a short name" };` the
   plan only asks for a name. Its scenarios run the whole line, so the limit of 40 isn't listed.
 - **A path with no code of its own**, such as an `if` without `else` that was always true.
+- **A slice no scenario names**, unless `--slices` points at it.
 - **Code outside the slice files**: shared folds and helpers in other files, stores,
   endpoints, screens. So is a file that only scenarios with no named slice reach.
 - **Code that runs when a file is loaded**, or while a spec file builds its Given events,
@@ -270,6 +278,10 @@ registry trusts this repo's workflow). The version comes from the tag.
 
 ## Changes
 
+- **0.5.0**: `gwt-beyond` no longer passes over slices without scenarios. `--slices <folder>` looks at
+  the ones no scenario names, and the refusals in a slice no planned scenario runs are listed, so
+  `--fail-on refusals` stops on them: a build that passed on 0.4 can fail. `--plan` can be given more
+  than once.
 - **0.4.1**: with `--fail-on`, what stops the build is marked `✖`, and red in a terminal.
 - **0.4.0**: `gwt-beyond --fail-on refusals` (or `all`) exits 1 when code no planned scenario reaches
   is listed, so a build can stop on it. Without it nothing changes.

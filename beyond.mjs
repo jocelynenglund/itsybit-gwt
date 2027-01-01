@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // gwt-beyond: runs only the scenarios a plan has, and lists the slice code none of them reaches.
 //
-//   gwt-beyond --plan <file> [--json] [--all] [--fail-on refusals|all] -- [node test options] <test files>
+//   gwt-beyond --plan <file>... [--slices <file or folder>...] [--json] [--all] [--fail-on refusals|all] -- [node test options] <test files>
 //
 // Two runs of `node --test`, both answered by gwt.mjs (see GWT_BEYOND_DIR there): the first lists
 // the scenarios and their slice files without running them, the second runs the planned ones only,
@@ -12,7 +12,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const USAGE = "usage: gwt-beyond --plan <file> [--json] [--all] [--fail-on refusals|all] -- <test files>";
+const USAGE = "usage: gwt-beyond --plan <file>... [--slices <file or folder>...] [--json] [--all] [--fail-on refusals|all] -- <test files>";
 const MARK = "\u27e8gwt-beyond\u27e9";   // gwt.mjs puts this at the end of the test names it runs
 
 // What --fail-on stops a build for. Small fallbacks never do.
@@ -27,10 +27,13 @@ function parseArgs(argv) {
   const cut = argv.indexOf("--");
   const own = cut < 0 ? argv : argv.slice(0, cut);
   const tests = cut < 0 ? [] : argv.slice(cut + 1);
-  const opts = { plan: null, json: false, all: false, failOn: null, tests };
+  const opts = { plan: [], slices: [], json: false, all: false, failOn: null, tests };
+  const value = (name, v) => v || refuse(`${name} needs a value\n${USAGE}`);
   for (let i = 0; i < own.length; i++) {
-    if (own[i] === "--plan") opts.plan = own[++i];
-    else if (own[i].startsWith("--plan=")) opts.plan = own[i].slice(7);
+    if (own[i] === "--plan") opts.plan.push(value("--plan", own[++i]));
+    else if (own[i].startsWith("--plan=")) opts.plan.push(value("--plan", own[i].slice(7)));
+    else if (own[i] === "--slices") opts.slices.push(value("--slices", own[++i]));
+    else if (own[i].startsWith("--slices=")) opts.slices.push(value("--slices", own[i].slice(9)));
     else if (own[i] === "--json") opts.json = true;
     else if (own[i] === "--all") opts.all = true;
     else if (own[i] === "--fail-on") opts.failOn = own[++i] ?? "";
@@ -39,7 +42,7 @@ function parseArgs(argv) {
     else refuse(`unknown argument: ${own[i]}\n${USAGE}`);
   }
   if (!opts.help && opts.failOn !== null && !Object.hasOwn(BLOCKS, opts.failOn)) refuse(`--fail-on is refusals or all, not "${opts.failOn}"\n${USAGE}`);
-  if (!opts.help && !opts.plan) refuse(`no --plan file\n${USAGE}`);
+  if (!opts.help && !opts.plan.length) refuse(`no --plan file\n${USAGE}`);
   if (!opts.help && !tests.length) refuse(`no test files after --\n${USAGE}`);
   return opts;
 }
@@ -78,6 +81,17 @@ function readPlan(file) {
   try { data = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); }
   catch (e) { refuse(`can't read the plan ${file}: ${e.message}`); }
   return planScenarios(data);
+}
+
+/** Every plan's scenarios; one that an earlier file has too (same chapter and title) counts once. */
+function readPlans(files) {
+  const all = [], had = new Set();
+  for (const file of files) {
+    const own = readPlan(file).filter((s) => !had.has(pairOf(s)));
+    for (const s of own) had.add(pairOf(s));
+    all.push(...own);
+  }
+  return all;
 }
 
 // ── matching ────────────────────────────────────────────────────────────────
@@ -319,6 +333,16 @@ function declaredAt(code, method, listed) {
   return found ? code.slice(0, found.index + found[0].search(/\S/)).split("\n").length : listed;
 }
 
+// Declaring a function refuses nothing yet, and a promise's own reject is not a refusal.
+const refuses = (text) =>
+  !/\bresolve\w*\s*,\s*reject/.test(text) && REFUSAL.test(text.replace(/\bfunction\s*\*?\s*\w+\s*\(/g, ""));
+
+/** Every line of this code that refuses. */
+const refusalsIn = (file, code, first = 1) =>
+  code.split("\n").map((text, n) => ({ text, line: first + n }))
+    .filter((l) => refuses(l.text))
+    .map((l) => ({ file, line: l.line, code: tidy(l.text), kind: "refusal" }));
+
 /** [{file, line, code, kind}] for one slice file. */
 function unreached(rel, hit, slices, readFile) {
   const out = [];
@@ -331,7 +355,7 @@ function unreached(rel, hit, slices, readFile) {
     whole.add(at);
     out.push({ file: rel, line: at, code: `the whole slice (${method})`, kind: "slice" });
   }
-  if (!hit) return out;
+  if (!hit) return [...out, ...refusalsIn(rel, code)];
   const lineAt = (offset) => code.slice(0, offset).split("\n").length;
   for (let i = 0; i < code.length; i++) {
     if (hit.ran[i]) continue;
@@ -341,23 +365,54 @@ function unreached(rel, hit, slices, readFile) {
     const piece = fragment(code, start, j);
     i = j - 1;
     const line = lineAt(start);
-    if (!piece || whole.has(line)) continue;
+    if (!piece) continue;
+    // of a slice that never ran, its refusals: the plan didn't ask for those either
+    if (whole.has(line)) { out.push(...refusalsIn(rel, piece, line)); continue; }
     const flat = piece.replace(/\s+/g, " ");
     if (FALLBACK.test(flat)) { out.push({ file: rel, line, code: flat.replace(/[;,]+$/, "").slice(0, 110), kind: "small" }); continue; }
     const bare = tidy(piece);
     if (!bare || NOISE.test(bare)) continue;
     // every refusal inside is its own line, however big the piece around them is
-    const refusals = piece.split("\n").map((text, n) => ({ text, line: line + n })).filter((l) => REFUSAL.test(l.text));
-    if (refusals.length) for (const r of refusals) out.push({ file: rel, line: r.line, code: tidy(r.text), kind: "refusal" });
-    else out.push({ file: rel, line, code: bare, kind: REFUSAL.test(piece.replace(/\s+/g, " ")) ? "refusal" : "branch" });
+    const refusals = refusalsIn(rel, piece, line);
+    if (refusals.length) out.push(...refusals);
+    else out.push({ file: rel, line, code: bare, kind: refuses(piece.replace(/\s+/g, " ")) ? "refusal" : "branch" });
   }
   return out;
 }
 
+// ── slices no scenario names ────────────────────────────────────────────────
+
+const CODE = /(?<!\.d)\.[cm]?[jt]sx?$/;
+const NOT_A_SLICE = /\.(test|spec|stories)\.[cm]?[jt]sx?$/;
+
+/** The code files of --slices: a file as it is, a folder with everything under it. */
+function sliceFiles(given) {
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) return e.name === "node_modules" || e.name.startsWith(".") ? [] : walk(full);
+    return e.isFile() && CODE.test(e.name) && !NOT_A_SLICE.test(e.name) ? [full] : [];
+  });
+  return given.flatMap((g) => {
+    const at = real(path.resolve(g));
+    if (!at) refuse(`--slices: no such file or folder: ${g}`);
+    const files = fs.statSync(at).isDirectory() ? walk(at) : [at];
+    return files.length ? files : refuse(`--slices: no JavaScript or TypeScript files in ${g}`);
+  });
+}
+
+// Relative to the repo, as the tests give their own slice files.
+function relative(file) {
+  for (let d = path.dirname(file); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, ".git"))) return path.relative(d, file).split(path.sep).join("/");
+    if (d === path.dirname(d)) return path.relative(process.cwd(), file).split(path.sep).join("/");
+  }
+}
+
 // ── the report ──────────────────────────────────────────────────────────────
 
-export function beyond({ plan: planFile, tests }) {
-  const plan = readPlan(planFile);
+export function beyond({ plan: planFiles, slices: named = [], tests }) {
+  const plan = readPlans([planFiles].flat());
+  const more = sliceFiles(named);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gwt-beyond-"));
   try {
     const listDir = path.join(tmp, "list"), runDir = path.join(tmp, "run"), covDir = path.join(tmp, "cov");
@@ -404,12 +459,18 @@ export function beyond({ plan: planFile, tests }) {
       const entry = slices.get(file) ?? slices.set(file, { rel, methods: new Map() }).get(file);
       if (slice.method !== "(anonymous)") entry.methods.set(slice.method, { method: slice.method, line: slice.line });
     }
+    const byScenario = new Set(slices.keys());
+    for (const file of more) if (!slices.has(file)) slices.set(file, { rel: relative(file), methods: new Map() });
     const hit = readCoverage(covDir, slices);
     const list = [...slices].flatMap(([file, s]) => {
       const methods = [...s.methods.values()];
-      // a file no planned scenario loaded, with no function to name, is still one line
-      if (!hit.has(file) && !methods.length) return [{ file: s.rel, line: 1, code: "the whole slice", kind: "slice" }];
-      return unreached(s.rel, hit.get(file), methods, () => fs.readFileSync(file, "utf8"));
+      // a file no scenario names: one line when nothing in it was called, and its refusals
+      const called = [...(hit.get(file)?.called ?? [])].some(([name, ran]) => name && ran);
+      if (!methods.length && !called)
+        return [{ file: s.rel, line: 1, code: "the whole slice", kind: "slice" }, ...refusalsIn(s.rel, blankComments(fs.readFileSync(file, "utf8")))];
+      const found = unreached(s.rel, hit.get(file), methods, () => fs.readFileSync(file, "utf8"));
+      // one that only --slices names and a scenario happened to run is a helper, or a slice behind one: its refusals
+      return byScenario.has(file) ? found : found.filter((o) => o.kind === "refusal");
     });
     const unique = [...new Map(list.map((o) => [JSON.stringify(o), o])).values()].sort(by((o) => o.file, (o) => o.line, (o) => o.code));
 
@@ -471,6 +532,9 @@ function main(argv) {
     if (opts.help) return console.log(USAGE);
     const result = beyond(opts);
     console.log(opts.json ? JSON.stringify(result.report, null, 2) : format(result, { ...opts, colour: colours(process.stdout) }));
+    // a green build must not claim more than was looked at
+    if (opts.failOn && !opts.slices.length)
+      console.error("gwt-beyond: only the slice files your scenarios name were checked. --slices <folder> also finds the ones no scenario names.");
     const why = blocked(result.report, opts.failOn);
     if (why) { console.error(red(`✖ gwt-beyond: ${why}`, colours(process.stderr))); process.exitCode = 1; }
   } catch (e) {
