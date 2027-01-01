@@ -427,17 +427,25 @@ export function beyond({ plan: planFile, tests }) {
   }
 }
 
-export function format({ report, noSlice }, { all = false } = {}) {
+const red = (line, colour) => (colour ? `\x1b[31m${line}\x1b[39m` : line);
+// a terminal that shows colours, and nobody who asked for none (no-color.org)
+const colours = (stream) => Boolean(stream.isTTY) && !process.env.NO_COLOR;
+
+/** The report as text. With failOn, what stops the build is marked as a failure: ✖, and red in a terminal. */
+export function format({ report, noSlice }, { all = false, failOn = null, colour = false } = {}) {
   const { plan, testsNotInPlan, failed, beyond: list } = report;
   const name = (s) => `${s.chapter ?? "(no chapter)"} › ${s.title}`;
   const out = [`${plan.scenarios} scenarios in the plan, ${plan.matched} with a test, ${plan.withoutTest.length} without.`];
-  const section = (head, lines) => { if (lines.length) out.push("", `${head} (${lines.length})`, ...lines.map((l) => `  ${l}`)); };
+  const section = (head, lines) => { if (lines.length) out.push("", `${head} (${lines.length})`, ...lines.map((l) => (typeof l === "string" ? `  ${l}` : l.line))); };
   section("Planned, and failing", failed.filter((f) => f.status === "failed").map(name));
   section("Planned, and pending (not built yet)", failed.filter((f) => f.status === "pending").map(name));
   section("Planned, without a test", plan.withoutTest.map(name));
   section("Matched by title only (chapter names differ)", plan.titleOnly.map((t) => `${t.title}: plan "${t.chapter ?? ""}", tests "${t.testChapter ?? ""}"`));
   section("Tests that are not in the plan", testsNotInPlan.map(name));
-  const at = (o) => `${o.file}:${o.line}  ${o.code}`;
+  const at = (o) => {
+    const where = `${o.file}:${o.line}  ${o.code}`;
+    return failOn && BLOCKS[failOn].includes(o.kind) ? { line: red(`  ✖ ${where}`, colour) } : where;
+  };
   const of = (...kinds) => list.filter((o) => kinds.includes(o.kind));
   const small = of("small");
   out.push("", list.length ? "Code no planned scenario reaches:" : "The planned scenarios reach all the code in the slice files.");
@@ -462,9 +470,9 @@ function main(argv) {
     const opts = parseArgs(argv);
     if (opts.help) return console.log(USAGE);
     const result = beyond(opts);
-    console.log(opts.json ? JSON.stringify(result.report, null, 2) : format(result, opts));
+    console.log(opts.json ? JSON.stringify(result.report, null, 2) : format(result, { ...opts, colour: colours(process.stdout) }));
     const why = blocked(result.report, opts.failOn);
-    if (why) { console.error(`gwt-beyond: ${why}`); process.exitCode = 1; }
+    if (why) { console.error(red(`✖ gwt-beyond: ${why}`, colours(process.stderr))); process.exitCode = 1; }
   } catch (e) {
     console.error(`gwt-beyond: ${e instanceof Refused ? e.message : e.stack}`);
     process.exitCode = 2;
