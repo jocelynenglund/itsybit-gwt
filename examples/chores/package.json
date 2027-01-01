@@ -7,6 +7,6 @@
     "test:plan": "gwt-beyond --plan docs/plan.json --fail-on refusals -- tests/*.test.mjs"
   },
   "devDependencies": {
-    "itsybit-gwt": "^0.4.0"
+    "itsybit-gwt": "^0.4.1"
   }
 }
