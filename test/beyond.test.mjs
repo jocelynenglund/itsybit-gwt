@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { blankComments, blocked, match, planScenarios } from "../beyond.mjs";
+import { blankComments, blocked, format, match, planScenarios } from "../beyond.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = path.join(here, "fixtures", "beyond");
@@ -206,10 +206,20 @@ test("--fail-on exits 1 and says why on stderr; the report itself stays the same
   ]) {
     const r = run(["--plan", planFile, "--json", ...args, "--", ...SPECS]);
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, new RegExp(`^gwt-beyond: --fail-on \\w+: ${why}\n$`));
+    assert.match(r.stderr, new RegExp(`^✖ gwt-beyond: --fail-on \\w+: ${why}\n$`));
     assert.equal(r.stdout, plain.stdout);
   }
   assert.equal(plain.status, 0);
+});
+
+test("what stops the build is marked as a failure, and nothing else is", () => {
+  const report = { plan: { scenarios: 1, matched: 1, titleOnly: [], withoutTest: [] }, testsNotInPlan: [], failed: [],
+    beyond: ["refusal", "slice", "branch", "small"].map((kind) => ({ file: "a.js", line: 1, code: kind, kind })) };
+  const marked = (failOn, colour) => format({ report, noSlice: 0 }, { all: true, failOn, colour }).split("\n").filter((l) => /✖/.test(l));
+  assert.deepEqual(marked(null), []);
+  assert.deepEqual(marked("refusals"), ["  ✖ a.js:1  refusal"]);
+  assert.deepEqual(marked("all"), ["  ✖ a.js:1  refusal", "  ✖ a.js:1  slice", "  ✖ a.js:1  branch"]);
+  assert.deepEqual(marked("refusals", true), ["\x1b[31m  ✖ a.js:1  refusal\x1b[39m"]);
 });
 
 test("--fail-on with nothing to stop for", () => {
