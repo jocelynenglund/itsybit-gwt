@@ -90,7 +90,6 @@ test("a title two chapters share is matched by its chapter", () => {
   const r = report(save(plan));
   assert.deepEqual(r.testsNotInPlan.filter((t) => t.title === "It can be added"), [{ chapter: "Pets", title: "It can be added" }]);
   assert.ok(short(r).includes("add.js:slice:the whole slice (addPet)"));
-  assert.ok(!short(r).some((s) => s.includes("A pet needs a name")), "one line for a slice, not its pieces");
 });
 
 test("a renamed scenario is never dropped in silence", () => {
@@ -206,7 +205,7 @@ test("--fail-on exits 1 and says why on stderr; the report itself stays the same
   ]) {
     const r = run(["--plan", planFile, "--json", ...args, "--", ...SPECS]);
     assert.equal(r.status, 1, r.stderr);
-    assert.match(r.stderr, new RegExp(`^✖ gwt-beyond: --fail-on \\w+: ${why}\n$`));
+    assert.match(r.stderr, new RegExp(`✖ gwt-beyond: --fail-on \\w+: ${why}\n$`));
     assert.equal(r.stdout, plain.stdout);
   }
   assert.equal(plain.status, 0);
@@ -238,4 +237,91 @@ test("a --fail-on it doesn't know, or can't check for, is exit 2: never a pass",
     assert.match(r.stderr, /--fail-on is refusals or all/);
   }
   assert.equal(run(["--plan", "missing.json", "--fail-on", "refusals", "--", ...SPECS]).status, 2);
+});
+
+// ── slices no scenario runs ──
+
+test("--slices lists a slice no scenario names, with its refusals, and --fail-on stops for them", () => {
+  const args = ["--plan", planFile, "--json", "--slices", "src", "--", ...SPECS];
+  const r = run(args);
+  assert.equal(r.status, 0, r.stderr);
+  const all = JSON.parse(r.stdout);
+  assert.deepEqual(short(all).filter((l) => l.startsWith("swap.js")), [
+    "swap.js:slice:the whole slice",
+    `swap.js:refusal:if (cmd.from === cmd.to) return { rejected: "You can't swap with yourself" };`,
+    'swap.js:refusal:return { rejected: "Nothing to swap" };',
+  ]);
+  assert.equal(all.beyond.find((o) => o.code.includes("Nothing to swap")).line, lineOf("src/swap.js", "Nothing to swap"));
+  // the slices the scenarios do name are listed as before
+  assert.deepEqual(short(all).filter((l) => !l.startsWith("swap.js")), short(WHOLE));
+  const stopped = run(["--fail-on", "refusals", ...args]);
+  assert.equal(stopped.status, 1);
+  assert.match(stopped.stderr, /5 refusals no planned scenario reaches/);
+});
+
+test("a helper --slices finds is listed for its refusals only, and a promise's reject is none", () => {
+  const dir = fs.mkdtempSync(path.join(here, "fixtures", "beyond", "tmp-"));
+  try {
+    fs.writeFileSync(path.join(dir, "help.js"), `export const size = (n) => (n > 3 ? "big" : "small");
+export function check(n) {
+  if (n > 9) return { rejected: "Too many" };
+  return null;
+}
+export const wait = () => new Promise((resolve, reject) => setTimeout(() => reject(new Error("late")), 1));
+`);
+    fs.writeFileSync(path.join(dir, "slice.js"), `import { check, size } from "./help.js";
+export const count = (history, cmd) => check(cmd.n) ?? { events: [{ type: "Counted", size: size(cmd.n) }] };
+`);
+    fs.writeFileSync(path.join(dir, "count.spec.mjs"), `import { chapter, scenario } from "../../../../gwt.mjs";
+import { count } from "./slice.js";
+chapter("Counting", () => {
+  scenario("Two").when("Count", { n: 2 }, count).then(["Counted", { size: "small" }]);
+});
+`);
+    const plan = save([{ chapter: "Counting", title: "Two", given: [], then: {} }]);
+    const r = run(["--plan", plan, "--json", "--slices", dir, "--", path.join(dir, "count.spec.mjs")]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(short(JSON.parse(r.stdout)), ['help.js:refusal:return { rejected: "Too many" };']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("--slices takes a file, and can be given more than once", () => {
+  const r = run(["--plan", planFile, "--json", "--slices", "src/swap.js", "--slices=src/claim.js", "--", ...SPECS]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(short(JSON.parse(r.stdout)).includes("swap.js:slice:the whole slice"));
+});
+
+test("a --slices folder that isn't there, or holds no code, is exit 2", () => {
+  for (const [folder, why] of [["nowhere", /no such file or folder: nowhere/], ["../../../.github", /no JavaScript or TypeScript files in/]]) {
+    const r = run(["--plan", planFile, "--slices", folder, "--", ...SPECS]);
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, why);
+  }
+});
+
+test("--fail-on without --slices says that slices no scenario names aren't checked", () => {
+  const r = run(["--plan", planFile, "--fail-on", "refusals", "--", ...SPECS]);
+  assert.match(r.stderr, /only the slice files your scenarios name were checked/);
+  assert.doesNotMatch(run(["--plan", planFile, "--", ...SPECS]).stderr, /were checked/);
+});
+
+test("a slice only an unplanned scenario runs lists its refusals too", () => {
+  const plan = thePlan();
+  plan.chapters = plan.chapters.filter((c) => c.name !== "Pets");
+  const lines = short(report(save(plan)));
+  assert.ok(lines.includes("add.js:slice:the whole slice (addPet)"));
+  assert.ok(lines.includes('add.js:refusal:if (!cmd.name) return { rejected: "A pet needs a name" };'), lines.join("\n"));
+});
+
+// ── a plan in more than one book ──
+
+test("--plan more than once reads the plans together; a scenario two of them have counts once", () => {
+  const whole = thePlan();
+  const one = save({ ...whole, chapters: whole.chapters.slice(0, 1) });
+  const r = run(["--plan", one, "--plan", planFile, "--json", "--", ...SPECS]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, run(["--plan", planFile, "--json", "--", ...SPECS]).stdout);
+  const wrong = run(["--plan", planFile, "--plan", "missing.json", "--", ...SPECS]);
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.stderr, /missing\.json/);
 });
