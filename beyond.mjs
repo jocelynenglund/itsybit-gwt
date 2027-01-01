@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // gwt-beyond: runs only the scenarios a plan has, and lists the slice code none of them reaches.
 //
-//   gwt-beyond --plan <file> [--json] [--all] -- [node test options] <test files>
+//   gwt-beyond --plan <file> [--json] [--all] [--fail-on refusals|all] -- [node test options] <test files>
 //
 // Two runs of `node --test`, both answered by gwt.mjs (see GWT_BEYOND_DIR there): the first lists
 // the scenarios and their slice files without running them, the second runs the planned ones only,
@@ -12,8 +12,11 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const USAGE = "usage: gwt-beyond --plan <file> [--json] [--all] -- <test files>";
+const USAGE = "usage: gwt-beyond --plan <file> [--json] [--all] [--fail-on refusals|all] -- <test files>";
 const MARK = "\u27e8gwt-beyond\u27e9";   // gwt.mjs puts this at the end of the test names it runs
+
+// What --fail-on stops a build for. Small fallbacks never do.
+const BLOCKS = { refusals: ["refusal"], all: ["refusal", "slice", "branch"] };
 
 class Refused extends Error {}
 const refuse = (message) => { throw new Refused(message); };
@@ -24,15 +27,18 @@ function parseArgs(argv) {
   const cut = argv.indexOf("--");
   const own = cut < 0 ? argv : argv.slice(0, cut);
   const tests = cut < 0 ? [] : argv.slice(cut + 1);
-  const opts = { plan: null, json: false, all: false, tests };
+  const opts = { plan: null, json: false, all: false, failOn: null, tests };
   for (let i = 0; i < own.length; i++) {
     if (own[i] === "--plan") opts.plan = own[++i];
     else if (own[i].startsWith("--plan=")) opts.plan = own[i].slice(7);
     else if (own[i] === "--json") opts.json = true;
     else if (own[i] === "--all") opts.all = true;
+    else if (own[i] === "--fail-on") opts.failOn = own[++i] ?? "";
+    else if (own[i].startsWith("--fail-on=")) opts.failOn = own[i].slice(10);
     else if (own[i] === "--help" || own[i] === "-h") opts.help = true;
     else refuse(`unknown argument: ${own[i]}\n${USAGE}`);
   }
+  if (!opts.help && opts.failOn !== null && !Object.hasOwn(BLOCKS, opts.failOn)) refuse(`--fail-on is refusals or all, not "${opts.failOn}"\n${USAGE}`);
   if (!opts.help && !opts.plan) refuse(`no --plan file\n${USAGE}`);
   if (!opts.help && !tests.length) refuse(`no test files after --\n${USAGE}`);
   return opts;
@@ -443,12 +449,22 @@ export function format({ report, noSlice }, { all = false } = {}) {
   return out.join("\n");
 }
 
+/** Why --fail-on stops the build, or null when it doesn't. */
+export function blocked(report, failOn) {
+  if (!failOn) return null;
+  const n = report.beyond.filter((o) => BLOCKS[failOn].includes(o.kind)).length;
+  const [one, many] = failOn === "refusals" ? ["refusal", "refusals"] : ["piece of code", "pieces of code"];
+  return n ? `--fail-on ${failOn}: ${n} ${n === 1 ? one : many} no planned scenario reaches` : null;
+}
+
 function main(argv) {
   try {
     const opts = parseArgs(argv);
     if (opts.help) return console.log(USAGE);
     const result = beyond(opts);
     console.log(opts.json ? JSON.stringify(result.report, null, 2) : format(result, opts));
+    const why = blocked(result.report, opts.failOn);
+    if (why) { console.error(`gwt-beyond: ${why}`); process.exitCode = 1; }
   } catch (e) {
     console.error(`gwt-beyond: ${e instanceof Refused ? e.message : e.stack}`);
     process.exitCode = 2;

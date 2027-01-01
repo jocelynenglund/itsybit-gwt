@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { blankComments, match, planScenarios } from "../beyond.mjs";
+import { blankComments, blocked, match, planScenarios } from "../beyond.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = path.join(here, "fixtures", "beyond");
@@ -194,4 +194,38 @@ test("the endings Event Book adds to an imported scenario's name don't stop it f
   const found = matchNames(plan, tests);
   assert.equal(found.matched, 2);
   assert.deepEqual([found.withoutTest, found.notInPlan, found.titleOnly], [[], [], []]);
+});
+
+// ── --fail-on ──
+
+test("--fail-on exits 1 and says why on stderr; the report itself stays the same", () => {
+  const plain = run(["--plan", planFile, "--json", "--", ...SPECS]);
+  for (const [args, why] of [
+    [["--fail-on", "refusals"], "3 refusals no planned scenario reaches"],
+    [["--fail-on=all"], "5 pieces of code no planned scenario reaches"],   // not the small fallback
+  ]) {
+    const r = run(["--plan", planFile, "--json", ...args, "--", ...SPECS]);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, new RegExp(`^gwt-beyond: --fail-on \\w+: ${why}\n$`));
+    assert.equal(r.stdout, plain.stdout);
+  }
+  assert.equal(plain.status, 0);
+});
+
+test("--fail-on with nothing to stop for", () => {
+  const of = (...kinds) => ({ beyond: kinds.map((kind) => ({ kind })) });
+  assert.equal(blocked(of("slice", "branch", "small"), "refusals"), null);
+  assert.equal(blocked(of("small"), "all"), null);
+  assert.equal(blocked(of("refusal"), null), null);
+  assert.equal(blocked(of("refusal", "small"), "refusals"), "--fail-on refusals: 1 refusal no planned scenario reaches");
+  assert.equal(blocked(of("slice"), "all"), "--fail-on all: 1 piece of code no planned scenario reaches");
+});
+
+test("a --fail-on it doesn't know, or can't check for, is exit 2: never a pass", () => {
+  for (const args of [["--fail-on", "refusal"], ["--fail-on"], ["--fail-on="], ["--fail-on", "toString"]]) {
+    const r = run(["--plan", planFile, ...args, "--", ...SPECS]);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.match(r.stderr, /--fail-on is refusals or all/);
+  }
+  assert.equal(run(["--plan", "missing.json", "--fail-on", "refusals", "--", ...SPECS]).status, 2);
 });
