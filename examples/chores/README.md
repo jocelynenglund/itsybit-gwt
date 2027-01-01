@@ -12,7 +12,7 @@ npm run test:plan   # is there code the plan never asked for?
 `test:plan` is one line in [package.json](package.json):
 
 ```json
-"test:plan": "gwt-beyond --plan docs/plan.json --fail-on refusals -- tests/*.test.mjs"
+"test:plan": "gwt-beyond --plan docs/plan.json --slices src --fail-on refusals -- tests/*.test.mjs"
 ```
 
 Tests say the code does what was asked. The plan check says what else it does.
